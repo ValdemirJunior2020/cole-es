@@ -43,25 +43,28 @@ const extras = [
 ];
 
 let source = readFileSync(target, 'utf8');
-const marker = 'const repositories = [\n';
-
-if (!source.includes(marker)) {
+const marker = /const\s+repositories\s*=\s*\[\r?\n/;
+const match = marker.exec(source);
+if (!match) {
   throw new Error('Could not find the repositories array in src/main.jsx');
 }
 
-let changed = false;
+const repoPattern = /(?:["']repo["']|\brepo)\s*:\s*["']([^"']+)["']/g;
+const existing = new Set(Array.from(source.matchAll(repoPattern), m => m[1].toLowerCase()));
+const newline = match[0].endsWith('\r\n') ? '\r\n' : '\n';
+const additions = [];
 for (const entry of extras) {
-  const repoMatch = entry.match(/repo:'([^']+)'/);
-  if (!repoMatch) continue;
-  const repo = repoMatch[1];
-  if (source.includes(`repo:'${repo}'`)) continue;
-  source = source.replace(marker, marker + entry);
-  changed = true;
+  const repo = Array.from(entry.matchAll(repoPattern), m => m[1])[0];
+  if (!repo || existing.has(repo.toLowerCase())) continue;
+  existing.add(repo.toLowerCase());
+  additions.push(entry.replace(/\r?\n/g, newline));
 }
 
-if (changed) {
+if (additions.length) {
+  const offset = match.index + match[0].length;
+  source = source.slice(0, offset) + additions.join('') + source.slice(offset);
   writeFileSync(target, source, 'utf8');
-  console.log('Added extra repositories to src/main.jsx');
+  console.log('Added ' + additions.length + ' extra repositories to src/main.jsx');
 } else {
   console.log('Extra repositories are already present');
 }
